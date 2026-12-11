@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -45,9 +46,22 @@ class StopsListViewModel(
     private val loadedFromDb = MutableStateFlow(false)
     private val refreshFailed = MutableStateFlow(false)
 
+    // Seen only while the screen is visible (the flow is shared with WhileSubscribed), which is also
+    // the only time connectivity is observed. Coming back online fetches by itself: a courier who
+    // opened the app in a dead zone must not have to know to pull-to-refresh once signal returns.
+    // Background reconnects are handled by the network-constrained RefreshWorker / SyncWorker.
+    private val onlineWhileVisible: Flow<Boolean> = flow {
+        var wasOnline: Boolean? = null
+        online.collect { now ->
+            if (wasOnline == false && now) refresh()
+            wasOnline = now
+            emit(now)
+        }
+    }
+
     val uiState: StateFlow<ListUiState> = combine(
         repository.observeStops(),
-        online,
+        onlineWhileVisible,
         repository.lastSynced,
         isRefreshing,
         loadedFromDb,
@@ -73,15 +87,6 @@ class StopsListViewModel(
     init {
         viewModelScope.launch { loadedFromDb.value = true }
         refresh()
-        // Coming back online should fetch by itself: a courier who opened the app in a dead zone
-        // must not have to know to pull-to-refresh once signal returns.
-        viewModelScope.launch {
-            var wasOnline: Boolean? = null
-            online.collect { now ->
-                if (wasOnline == false && now) refresh()
-                wasOnline = now
-            }
-        }
     }
 
     fun refresh() {

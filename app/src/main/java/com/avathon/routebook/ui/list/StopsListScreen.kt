@@ -27,8 +27,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -51,9 +49,6 @@ fun StopsListScreen(
     viewModel: StopsListViewModel = viewModel(factory = StopsListViewModel.factory(container)),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-
-    // Network callbacks may not reach a backgrounded app, so re-read connectivity on return.
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { container.connectivity.recheck() }
 
     Scaffold(
         topBar = { TopAppBar(title = { Text("Today's stops") }) }
