@@ -145,6 +145,13 @@ Not covered: a Compose UI test (see below) and real-device WorkManager timing.
 Roughly one focused working day (~8 hours).
 
 
+## Refresh vs. unsynced local changes
+
+One SQL statement decides it (`StopDao.applyServerSnapshotIfSynced`): it writes only
+`WHERE syncState = 'SYNCED' AND localRevision = <revision seen before the fetch>`. The first condition
+protects unsynced edits; the second discards a snapshot that is older than the row (an edit that was made
+and pushed while a slow fetch was in flight). Tests: `StopRepositorySyncTest`, `StopDaoTest`.
+
 ## First load and connectivity
 
 - The list screen tries a fetch immediately. If it fails, `StopRepository.load()` hands the job to

@@ -54,8 +54,10 @@ class StopRepository(
      * mark the stop and have the write land on top of it. A single guarded statement has no gap.
      */
     suspend fun refresh(): Result<Unit> = try {
+        // Note every row's edit counter BEFORE the (slow) fetch; see StopDao.applyServerSnapshotIfSynced.
+        val seenRevisions = dao.revisions().associate { it.id to it.localRevision }
         val remote = api.getTodayStops()
-        mergeServerStops(remote)
+        mergeServerStops(remote, seenRevisions)
         lastSyncStore.set(now())
         Result.success(Unit)
     } catch (e: CancellationException) {
@@ -71,7 +73,7 @@ class StopRepository(
      */
     suspend fun load(): Result<Unit> = refresh().onFailure { scheduler.requestRefresh() }
 
-    private suspend fun mergeServerStops(remote: List<StopDto>) {
+    private suspend fun mergeServerStops(remote: List<StopDto>, seenRevisions: Map<String, Int>) {
         // New rows go in as ONE batch so the list appears whole, not row by row.
         val results = dao.insertAllIfAbsent(remote.map { it.toEntity(SyncState.SYNCED) })
         remote.zip(results).filter { (_, rowId) -> rowId == ROW_EXISTED }.forEach { (dto, _) ->
@@ -89,6 +91,7 @@ class StopRepository(
                 recipientName = dto.recipientName,
                 failureReason = dto.failureReason?.let { FailureReason.valueOf(it) },
                 serverUpdatedAt = dto.updatedAt,
+                expectedRevision = seenRevisions[dto.id] ?: 0,
             )
         }
     }

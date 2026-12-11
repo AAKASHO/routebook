@@ -40,15 +40,30 @@ class StopDaoTest {
     @After
     fun tearDown() = db.close()
 
-    private fun snapshot(id: String, status: StopStatus) = suspend {
+    private fun snapshot(id: String, status: StopStatus, expectedRevision: Int = 0) = suspend {
         dao.applyServerSnapshotIfSynced(
             id = id, sequence = 9, customerName = "Server Name", phone = "p", addressLine = "a",
             city = "c", postcode = "1", parcels = 3, note = "server note", status = status,
             recipientName = null, failureReason = null, serverUpdatedAt = "t-server",
+            expectedRevision = expectedRevision,
         )
     }
 
     // ---- server -> DB ------------------------------------------------------------------
+
+    @Test
+    fun snapshot_older_than_the_row_is_discarded_even_after_the_row_synced_again() = runBlocking {
+        dao.insertIfAbsent(stopEntity("stp_1", 1))
+        // courier marks Delivered (revision 0 -> 1) and the push is acknowledged (SYNCED again)
+        dao.recordLocalChange("stp_1", StopStatus.DELIVERED, "Priya", null, null, "req-1", 5L)
+        dao.acknowledgePush("stp_1", 1, StopStatus.DELIVERED, "Priya", null, null, "t-ack")
+
+        // a snapshot taken when the revision was still 0 arrives late
+        val changed = snapshot("stp_1", StopStatus.PENDING, expectedRevision = 0)()
+
+        assertEquals(0, changed)
+        assertEquals(StopStatus.DELIVERED, dao.getStop("stp_1")!!.status)
+    }
 
     @Test
     fun insertAllIfAbsent_inserts_new_rows_in_one_batch_and_reports_existing_ones() = runBlocking {

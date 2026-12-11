@@ -33,6 +33,10 @@ interface StopDao {
     @Query("SELECT * FROM stops WHERE syncState = 'PENDING' ORDER BY clientUpdatedAt ASC")
     suspend fun getPending(): List<StopEntity>
 
+    /** Each row's edit counter right now. A refresh takes this BEFORE it fetches (see [applyServerSnapshotIfSynced]). */
+    @Query("SELECT id, localRevision FROM stops")
+    suspend fun revisions(): List<RowRevision>
+
     @Query("SELECT COUNT(*) FROM stops")
     suspend fun count(): Int
 
@@ -53,7 +57,14 @@ interface StopDao {
      * Apply a server snapshot to an existing row, but ONLY if the row has no unsynced local change.
      * This WHERE clause is the merge rule: a refresh can never overwrite a PENDING row, even if
      * the courier marks the stop between "check" and "write" (there is no gap — it is one statement).
-     * Returns the number of rows changed (0 = row was PENDING or unknown).
+     *
+     * Two guards, both in the one statement:
+     *  - `syncState = 'SYNCED'`: never overwrite a change that has not reached the server.
+     *  - `localRevision = :expectedRevision`: the revision the caller saw BEFORE it fetched. If the
+     *    courier edited the row at any point since (even if that edit has since been pushed and the
+     *    row is SYNCED again), the snapshot is older than the row and is discarded. Without this a
+     *    slow fetch could carry "PENDING" back over a Delivered that synced in the meantime.
+     * Returns the number of rows changed (0 = row was PENDING, newer than the snapshot, or unknown).
      */
     @Query(
         """
@@ -62,7 +73,7 @@ interface StopDao {
             addressLine = :addressLine, city = :city, postcode = :postcode, parcels = :parcels,
             note = :note, status = :status, recipientName = :recipientName,
             failureReason = :failureReason, serverUpdatedAt = :serverUpdatedAt
-        WHERE id = :id AND syncState = 'SYNCED'
+        WHERE id = :id AND syncState = 'SYNCED' AND localRevision = :expectedRevision
         """
     )
     suspend fun applyServerSnapshotIfSynced(
@@ -79,6 +90,7 @@ interface StopDao {
         recipientName: String?,
         failureReason: FailureReason?,
         serverUpdatedAt: String,
+        expectedRevision: Int,
     ): Int
 
     // ---- Courier -> DB ------------------------------------------------------------------
@@ -146,3 +158,6 @@ interface StopDao {
     )
     suspend fun recordPushFailure(id: String, revision: Int): Int
 }
+
+/** Projection for [StopDao.revisions]. */
+data class RowRevision(val id: String, val localRevision: Int)

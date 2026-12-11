@@ -179,6 +179,25 @@ class StopRepositorySyncTest {
     }
 
     @Test
+    fun a_stale_snapshot_cannot_undo_a_change_that_was_edited_AND_synced_during_the_fetch() = runTest {
+        // Slow refresh: it fetched "PENDING", then the courier marked Delivered and that change was
+        // pushed and acknowledged (row is SYNCED again) before the refresh got to write. The
+        // snapshot is older than the row, so it must be discarded.
+        val t = Setup()
+        t.givenServerAndLocalStop("stp_1", 1)
+        t.api.duringFetch = {
+            t.repo.markDelivered("stp_1", "Meera")
+            t.repo.syncPending()
+        }
+
+        t.repo.refresh().getOrThrow()
+
+        val row = t.dao.getStop("stp_1")!!
+        assertEquals(StopStatus.DELIVERED, row.status)
+        assertEquals("Meera", row.recipientName)
+    }
+
+    @Test
     fun refresh_adds_new_stops_and_updates_synced_ones_in_the_same_pass() = runTest {
         val t = Setup()
         t.dao.insertIfAbsent(stopEntity("stp_1", 1, status = StopStatus.PENDING))

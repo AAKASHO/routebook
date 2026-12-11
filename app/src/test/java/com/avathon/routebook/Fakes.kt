@@ -1,6 +1,7 @@
 package com.avathon.routebook
 
 import com.avathon.routebook.data.LastSyncStore
+import com.avathon.routebook.data.local.RowRevision
 import com.avathon.routebook.data.local.StopDao
 import com.avathon.routebook.data.local.StopEntity
 import com.avathon.routebook.data.remote.RouteApi
@@ -35,6 +36,9 @@ class FakeStopDao : StopDao {
         state.value.values.filter { it.syncState == SyncState.PENDING }
             .sortedBy { it.clientUpdatedAt ?: 0L }
 
+    override suspend fun revisions(): List<RowRevision> =
+        state.value.values.map { RowRevision(it.id, it.localRevision) }
+
     override suspend fun count(): Int = state.value.size
 
     override suspend fun insertIfAbsent(stop: StopEntity): Long {
@@ -67,7 +71,8 @@ class FakeStopDao : StopDao {
         id: String, sequence: Int, customerName: String, phone: String, addressLine: String,
         city: String, postcode: String, parcels: Int, note: String?, status: StopStatus,
         recipientName: String?, failureReason: FailureReason?, serverUpdatedAt: String,
-    ): Int = changeRow(id, where = { it.syncState == SyncState.SYNCED }) {
+        expectedRevision: Int,
+    ): Int = changeRow(id, where = { it.syncState == SyncState.SYNCED && it.localRevision == expectedRevision }) {
         it.copy(
             sequence = sequence, customerName = customerName, phone = phone,
             addressLine = addressLine, city = city, postcode = postcode, parcels = parcels,
@@ -151,11 +156,12 @@ class InterleavingDao(
         id: String, sequence: Int, customerName: String, phone: String, addressLine: String,
         city: String, postcode: String, parcels: Int, note: String?, status: StopStatus,
         recipientName: String?, failureReason: FailureReason?, serverUpdatedAt: String,
+        expectedRevision: Int,
     ): Int {
         beforeServerWrite()
         return delegate.applyServerSnapshotIfSynced(
             id, sequence, customerName, phone, addressLine, city, postcode, parcels, note,
-            status, recipientName, failureReason, serverUpdatedAt,
+            status, recipientName, failureReason, serverUpdatedAt, expectedRevision,
         )
     }
 }
