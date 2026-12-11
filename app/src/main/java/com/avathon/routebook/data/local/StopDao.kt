@@ -1,0 +1,141 @@
+package com.avathon.routebook.data.local
+
+import androidx.room.Dao
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
+import com.avathon.routebook.domain.FailureReason
+import com.avathon.routebook.domain.StopStatus
+import kotlinx.coroutines.flow.Flow
+
+/**
+ * Persistence for stops.
+ *
+ * Every write below is ONE SQL statement whose WHERE clause carries the invariant it protects.
+ * SQLite runs a single statement atomically, so there is no read-modify-write window in which a
+ * concurrent writer (UI edit, background push, refresh) can be silently overwritten. That is why
+ * there is deliberately no blanket `update(entity)` / `upsert(entity)` here: replacing a whole
+ * row from a stale copy is exactly how local changes get lost.
+ */
+@Dao
+interface StopDao {
+
+    @Query("SELECT * FROM stops ORDER BY sequence ASC")
+    fun observeStops(): Flow<List<StopEntity>>
+
+    @Query("SELECT * FROM stops WHERE id = :id")
+    fun observeStop(id: String): Flow<StopEntity?>
+
+    @Query("SELECT * FROM stops WHERE id = :id")
+    suspend fun getStop(id: String): StopEntity?
+
+    // Enum is stored as its name, so PENDING matches SyncState.PENDING.
+    @Query("SELECT * FROM stops WHERE syncState = 'PENDING' ORDER BY clientUpdatedAt ASC")
+    suspend fun getPending(): List<StopEntity>
+
+    @Query("SELECT COUNT(*) FROM stops")
+    suspend fun count(): Int
+
+    // ---- Server -> DB -------------------------------------------------------------------
+
+    /** First sight of a stop. Never touches an existing row. Returns the row id, or -1 if it existed. */
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertIfAbsent(stop: StopEntity): Long
+
+    /**
+     * Apply a server snapshot to an existing row, but ONLY if the row has no unsynced local change.
+     * This WHERE clause is the merge rule: a refresh can never overwrite a PENDING row, even if
+     * the courier marks the stop between "check" and "write" (there is no gap — it is one statement).
+     * Returns the number of rows changed (0 = row was PENDING or unknown).
+     */
+    @Query(
+        """
+        UPDATE stops SET
+            sequence = :sequence, customerName = :customerName, phone = :phone,
+            addressLine = :addressLine, city = :city, postcode = :postcode, parcels = :parcels,
+            note = :note, status = :status, recipientName = :recipientName,
+            failureReason = :failureReason, serverUpdatedAt = :serverUpdatedAt
+        WHERE id = :id AND syncState = 'SYNCED'
+        """
+    )
+    suspend fun applyServerSnapshotIfSynced(
+        id: String,
+        sequence: Int,
+        customerName: String,
+        phone: String,
+        addressLine: String,
+        city: String,
+        postcode: String,
+        parcels: Int,
+        note: String?,
+        status: StopStatus,
+        recipientName: String?,
+        failureReason: FailureReason?,
+        serverUpdatedAt: String,
+    ): Int
+
+    // ---- Courier -> DB ------------------------------------------------------------------
+
+    /**
+     * Record a local change: new status, PENDING, a FRESH [requestId] and a bumped revision.
+     * A new requestId per edit is deliberate — the server treats a repeated requestId as "already
+     * applied", so reusing one across edits would make it ignore the newer edit.
+     * [note] is only overwritten when non-null. Guarded by the read-only rule: a stop that is
+     * already synced as Delivered/Failed cannot be changed. Returns rows changed (0 = rejected).
+     */
+    @Query(
+        """
+        UPDATE stops SET
+            status = :status, recipientName = :recipientName, failureReason = :failureReason,
+            note = COALESCE(:note, note),
+            syncState = 'PENDING', pendingRequestId = :requestId, clientUpdatedAt = :clientUpdatedAt,
+            syncAttempts = 0, localRevision = localRevision + 1
+        WHERE id = :id AND (status = 'PENDING' OR syncState = 'PENDING')
+        """
+    )
+    suspend fun recordLocalChange(
+        id: String,
+        status: StopStatus,
+        recipientName: String?,
+        failureReason: FailureReason?,
+        note: String?,
+        requestId: String,
+        clientUpdatedAt: Long,
+    ): Int
+
+    // ---- Push results -------------------------------------------------------------------
+
+    /**
+     * The server accepted the push of revision [revision]. Mark the row SYNCED with the server's
+     * answer ONLY IF the row is still at that revision. If the courier edited it while the push was
+     * in flight, the revision has moved on, this matches nothing, and the newer edit stays PENDING
+     * (with its own requestId) for the next push. Returns rows changed (0 = superseded).
+     */
+    @Query(
+        """
+        UPDATE stops SET
+            status = :status, recipientName = :recipientName, failureReason = :failureReason,
+            note = :note, serverUpdatedAt = :serverUpdatedAt,
+            syncState = 'SYNCED', pendingRequestId = NULL, clientUpdatedAt = NULL, syncAttempts = 0
+        WHERE id = :id AND localRevision = :revision
+        """
+    )
+    suspend fun acknowledgePush(
+        id: String,
+        revision: Int,
+        status: StopStatus,
+        recipientName: String?,
+        failureReason: FailureReason?,
+        note: String?,
+        serverUpdatedAt: String,
+    ): Int
+
+    /** A push of revision [revision] failed. Bumps only the counter — never rewrites the row. */
+    @Query(
+        """
+        UPDATE stops SET syncAttempts = syncAttempts + 1
+        WHERE id = :id AND localRevision = :revision AND syncState = 'PENDING'
+        """
+    )
+    suspend fun recordPushFailure(id: String, revision: Int): Int
+}
