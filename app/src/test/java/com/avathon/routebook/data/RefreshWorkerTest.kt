@@ -50,7 +50,7 @@ class RefreshWorkerTest {
     @Test
     fun never_fails_terminally_even_if_the_database_throws() = runBlocking {
         val brokenDao = object : StopDao by FakeStopDao() {
-            override suspend fun insertIfAbsent(stop: StopEntity): Long = throw IllegalStateException("db is on fire")
+            override suspend fun insertAllIfAbsent(stops: List<StopEntity>): List<Long> = throw IllegalStateException("db is on fire")
         }
         val api = TestRouteApi(listOf(stopDto("stp_1", 1)))
         assertEquals(Result.retry(), worker(brokenDao, api).doWork())

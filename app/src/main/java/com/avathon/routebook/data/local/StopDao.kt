@@ -43,6 +43,13 @@ interface StopDao {
     suspend fun insertIfAbsent(stop: StopEntity): Long
 
     /**
+     * Batch form of [insertIfAbsent]: one transaction, so observers see ONE change (the whole list
+     * appearing at once) instead of a dozen. Returns one row id per input, -1 where it existed.
+     */
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertAllIfAbsent(stops: List<StopEntity>): List<Long>
+
+    /**
      * Apply a server snapshot to an existing row, but ONLY if the row has no unsynced local change.
      * This WHERE clause is the merge rule: a refresh can never overwrite a PENDING row, even if
      * the courier marks the stop between "check" and "write" (there is no gap — it is one statement).

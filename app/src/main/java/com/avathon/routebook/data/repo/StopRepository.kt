@@ -55,7 +55,7 @@ class StopRepository(
      */
     suspend fun refresh(): Result<Unit> = try {
         val remote = api.getTodayStops()
-        for (dto in remote) mergeServerStop(dto)
+        mergeServerStops(remote)
         lastSyncStore.set(now())
         Result.success(Unit)
     } catch (e: CancellationException) {
@@ -71,9 +71,10 @@ class StopRepository(
      */
     suspend fun load(): Result<Unit> = refresh().onFailure { scheduler.requestRefresh() }
 
-    private suspend fun mergeServerStop(dto: StopDto) {
-        val inserted = dao.insertIfAbsent(dto.toEntity(SyncState.SYNCED)) != ROW_EXISTED
-        if (!inserted) {
+    private suspend fun mergeServerStops(remote: List<StopDto>) {
+        // New rows go in as ONE batch so the list appears whole, not row by row.
+        val results = dao.insertAllIfAbsent(remote.map { it.toEntity(SyncState.SYNCED) })
+        remote.zip(results).filter { (_, rowId) -> rowId == ROW_EXISTED }.forEach { (dto, _) ->
             dao.applyServerSnapshotIfSynced(
                 id = dto.id,
                 sequence = dto.sequence,

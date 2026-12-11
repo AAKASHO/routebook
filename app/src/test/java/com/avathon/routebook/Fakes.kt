@@ -51,6 +51,18 @@ class FakeStopDao : StopDao {
         return if (inserted) 1L else -1L
     }
 
+    override suspend fun insertAllIfAbsent(stops: List<StopEntity>): List<Long> {
+        var results = emptyList<Long>()
+        state.update { current ->
+            var next = current
+            results = stops.map { stop ->
+                if (stop.id in next) -1L else { next = next + (stop.id to stop); 1L }
+            }
+            next
+        }
+        return results
+    }
+
     override suspend fun applyServerSnapshotIfSynced(
         id: String, sequence: Int, customerName: String, phone: String, addressLine: String,
         city: String, postcode: String, parcels: Int, note: String?, status: StopStatus,
@@ -128,6 +140,11 @@ class InterleavingDao(
     override suspend fun insertIfAbsent(stop: StopEntity): Long {
         beforeServerWrite()
         return delegate.insertIfAbsent(stop)
+    }
+
+    override suspend fun insertAllIfAbsent(stops: List<StopEntity>): List<Long> {
+        beforeServerWrite()
+        return delegate.insertAllIfAbsent(stops)
     }
 
     override suspend fun applyServerSnapshotIfSynced(

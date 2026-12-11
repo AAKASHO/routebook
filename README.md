@@ -143,3 +143,14 @@ Not covered: a Compose UI test (see below) and real-device WorkManager timing.
 ## Time spent
 
 Roughly one focused working day (~8 hours).
+
+
+## First load and connectivity
+
+- The list screen tries a fetch immediately. If it fails, `StopRepository.load()` hands the job to
+  `RefreshWorker` (WorkManager: network-constrained, exponential backoff, unique work with KEEP), so the
+  first load completes even if the courier closes the app. The UI only observes Room, so the list appears
+  on its own when the worker succeeds. `resumePendingSync()` re-queues it on app start if nothing is stored.
+- New stops are saved as one batch (`insertAllIfAbsent`) so the list appears whole instead of row by row.
+- "Online" is read from `ConnectivityManager` (internet + validated capability). The UI banner uses a
+  network callback flow; background jobs rely on WorkManager's `CONNECTED` constraint.

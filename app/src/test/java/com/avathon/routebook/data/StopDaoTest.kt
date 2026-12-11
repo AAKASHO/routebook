@@ -51,6 +51,17 @@ class StopDaoTest {
     // ---- server -> DB ------------------------------------------------------------------
 
     @Test
+    fun insertAllIfAbsent_inserts_new_rows_in_one_batch_and_reports_existing_ones() = runBlocking {
+        dao.insertIfAbsent(stopEntity("stp_1", 1, status = StopStatus.DELIVERED, recipientName = "Priya"))
+
+        val results = dao.insertAllIfAbsent(listOf(stopEntity("stp_1", 1), stopEntity("stp_2", 2), stopEntity("stp_3", 3)))
+
+        assertEquals(listOf(true, false, false), results.map { it == -1L })
+        assertEquals(3, dao.count())
+        assertEquals("existing row untouched", StopStatus.DELIVERED, dao.getStop("stp_1")!!.status)
+    }
+
+    @Test
     fun insertIfAbsent_never_replaces_an_existing_row() = runBlocking {
         dao.insertIfAbsent(stopEntity("stp_1", 1, status = StopStatus.DELIVERED, recipientName = "Priya"))
 
