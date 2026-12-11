@@ -163,6 +163,8 @@ class TestRouteApi(stops: List<StopDto> = emptyList()) : RouteApi {
     private val processed = mutableMapOf<String, StopDto>()
 
     var failUpdates = false
+    /** Makes the stop-list fetch fail with an IOException (offline / flaky server). */
+    var failFetch = false
     /** Stop ids whose update fails with a NON-IO exception (a "poison" row). */
     val poisonIds = mutableSetOf<String>()
     /** Runs after the server applied an update but before the client sees the response. */
@@ -171,6 +173,7 @@ class TestRouteApi(stops: List<StopDto> = emptyList()) : RouteApi {
     var duringFetch: (suspend () -> Unit)? = null
 
     override suspend fun getTodayStops(): List<StopDto> {
+        if (failFetch) throw IOException("injected fetch failure")
         val snapshot = serverStops.values.toList()
         duringFetch?.invoke()
         return snapshot

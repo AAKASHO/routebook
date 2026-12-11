@@ -80,6 +80,13 @@ fun StopDetailScreen(
             Field("Status", current.status.name + if (current.isPendingSync) " (not synced)" else "")
             current.recipientName?.let { Field("Received by", it) }
             current.failureReason?.let { Field("Failure reason", it.name) }
+            if (current.isPendingSync) {
+                Text(
+                    "Saved on this phone. It will upload automatically when you're online.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
 
             Spacer(Modifier.size(16.dp))
 

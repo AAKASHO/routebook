@@ -21,6 +21,8 @@ data class ListUiState(
     val lastSyncedAt: Long? = null,
     val isRefreshing: Boolean = false,
     val loadedFromDb: Boolean = false,
+    /** The last refresh attempt failed (flaky server, or no network). Cleared by the next success. */
+    val refreshFailed: Boolean = false,
 ) {
     // Offline with nothing stored yet -> show a Retry empty state, never an endless spinner.
     val showEmptyState: Boolean get() = loadedFromDb && stops.isEmpty() && !isRefreshing
@@ -33,6 +35,7 @@ class StopsListViewModel(
 
     private val isRefreshing = MutableStateFlow(false)
     private val loadedFromDb = MutableStateFlow(false)
+    private val refreshFailed = MutableStateFlow(false)
 
     val uiState: StateFlow<ListUiState> = combine(
         repository.observeStops(),
@@ -40,25 +43,44 @@ class StopsListViewModel(
         repository.lastSynced,
         isRefreshing,
         loadedFromDb,
-    ) { stops, online, lastSynced, refreshing, loaded ->
+        refreshFailed,
+    ) { values ->
+        @Suppress("UNCHECKED_CAST")
+        val stops = values[0] as List<Stop>
+        val online = values[1] as Boolean
+        val lastSynced = values[2] as Long?
+        val refreshing = values[3] as Boolean
+        val loaded = values[4] as Boolean
+        val failed = values[5] as Boolean
         ListUiState(
             stops = stops,
             isOnline = online,
             lastSyncedAt = lastSynced,
             isRefreshing = refreshing,
             loadedFromDb = loaded,
+            refreshFailed = failed,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ListUiState())
 
     init {
         viewModelScope.launch { loadedFromDb.value = true }
         refresh()
+        // Coming back online should fetch by itself: a courier who opened the app in a dead zone
+        // must not have to know to pull-to-refresh once signal returns.
+        viewModelScope.launch {
+            var wasOnline: Boolean? = null
+            online.collect { now ->
+                if (wasOnline == false && now) refresh()
+                wasOnline = now
+            }
+        }
     }
 
     fun refresh() {
         viewModelScope.launch {
+            if (isRefreshing.value) return@launch // a fetch is already in flight
             isRefreshing.value = true
-            repository.refresh()
+            refreshFailed.value = repository.refresh().isFailure
             isRefreshing.value = false
         }
     }

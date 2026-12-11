@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Route line ending in a map pin, inside the 66dp adaptive-icon safe zone. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- dashed route -->
+    <path android:strokeColor="#BBDEFB" android:strokeWidth="4" android:strokeLineCap="round"
+        android:pathData="M30,74 C40,74 40,60 50,60 C60,60 58,70 66,70" />
+    <path android:fillColor="#FFFFFF" android:pathData="M30,74m-5,0a5,5 0 1,1 10,0a5,5 0 1,1 -10,0" />
+    <!-- pin -->
+    <path android:fillColor="#FFFFFF"
+        android:pathData="M66,28 C58,28 52,34 52,42 C52,52 66,68 66,68 C66,68 80,52 80,42 C80,34 74,28 66,28z" />
+    <path android:fillColor="#1565C0" android:pathData="M66,42m-6,0a6,6 0 1,1 12,0a6,6 0 1,1 -12,0" />
+</vector>

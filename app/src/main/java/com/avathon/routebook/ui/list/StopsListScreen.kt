@@ -67,7 +67,7 @@ fun StopsListScreen(
                 modifier = Modifier.fillMaxSize(),
             ) {
                 when {
-                    state.showEmptyState -> EmptyState(onRetry = viewModel::refresh)
+                    state.showEmptyState -> EmptyState(isOnline = state.isOnline, onRetry = viewModel::refresh)
                     else -> LazyColumn(
                         modifier = Modifier.fillMaxSize(),
                         contentPadding = androidx.compose.foundation.layout.PaddingValues(12.dp),
@@ -109,7 +109,7 @@ private fun LastSyncedLine(lastSyncedAt: Long?) {
 }
 
 @Composable
-private fun EmptyState(onRetry: () -> Unit) {
+private fun EmptyState(isOnline: Boolean, onRetry: () -> Unit) {
     Column(
         Modifier.fillMaxSize().padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -118,7 +118,8 @@ private fun EmptyState(onRetry: () -> Unit) {
         Text("No stops yet", style = MaterialTheme.typography.titleMedium)
         Spacer(Modifier.size(8.dp))
         Text(
-            "You're offline and nothing is stored. Connect and retry.",
+            if (isOnline) "The server didn't respond. Tap Retry to try again."
+            else "You're offline and nothing is stored yet. Stops load automatically once you're back online.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
