@@ -25,6 +25,11 @@ import java.io.IOException
 class FakeStopDao : StopDao {
     private val state = MutableStateFlow<Map<String, StopEntity>>(emptyMap())
 
+    /** Test-only, non-suspend pre-seed: drops rows straight into the backing state. */
+    fun seed(vararg stops: StopEntity) {
+        state.value = state.value + stops.associateBy { it.id }
+    }
+
     override fun observeStops(): Flow<List<StopEntity>> =
         state.map { it.values.sortedBy { s -> s.sequence } }
 
