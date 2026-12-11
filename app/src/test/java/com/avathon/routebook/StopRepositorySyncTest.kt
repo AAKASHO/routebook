@@ -267,6 +267,30 @@ class StopRepositorySyncTest {
         assertEquals("pending row -> a sync is (re)queued", afterMark + 1, t.scheduler.count)
     }
 
+    @Test
+    fun resumePendingSync_requests_a_refresh_only_when_nothing_is_stored() = runTest {
+        val empty = Setup()
+        empty.repo.resumePendingSync()
+        assertEquals(1, empty.scheduler.refreshCount)
+
+        val stored = Setup()
+        stored.givenServerAndLocalStop("stp_1", 1)
+        stored.repo.resumePendingSync()
+        assertEquals(0, stored.scheduler.refreshCount)
+    }
+
+    @Test
+    fun load_hands_a_failed_fetch_to_the_background_but_not_a_successful_one() = runTest {
+        val t = Setup()
+        t.api.failFetch = true
+        assertEquals(true, t.repo.load().isFailure)
+        assertEquals(1, t.scheduler.refreshCount)
+
+        t.api.failFetch = false
+        assertEquals(true, t.repo.load().isSuccess)
+        assertEquals("success queues nothing", 1, t.scheduler.refreshCount)
+    }
+
     // ---- Item 8: failures must be contained --------------------------------------------------
 
     @Test

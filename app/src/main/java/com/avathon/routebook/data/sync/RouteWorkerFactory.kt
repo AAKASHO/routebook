@@ -21,6 +21,8 @@ class RouteWorkerFactory(
     ): ListenableWorker? = when (workerClassName) {
         SyncWorker::class.java.name ->
             SyncWorker(appContext, workerParameters, repositoryProvider())
+        RefreshWorker::class.java.name ->
+            RefreshWorker(appContext, workerParameters, repositoryProvider())
         else -> null
     }
 }

@@ -53,11 +53,23 @@ class StopRepository(
      * "read the row, check it, then write it" here: that leaves a gap in which the courier can
      * mark the stop and have the write land on top of it. A single guarded statement has no gap.
      */
-    suspend fun refresh(): Result<Unit> = runCatching {
+    suspend fun refresh(): Result<Unit> = try {
         val remote = api.getTodayStops()
         for (dto in remote) mergeServerStop(dto)
         lastSyncStore.set(now())
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e // runCatching would have swallowed this and broken structured concurrency
+    } catch (e: Exception) {
+        Result.failure(e)
     }
+
+    /**
+     * Foreground load used by the screen: try now for instant feedback, and if it fails hand the
+     * job to WorkManager (network-constrained, exponential backoff) instead of leaving the
+     * courier with nothing until they happen to pull to refresh.
+     */
+    suspend fun load(): Result<Unit> = refresh().onFailure { scheduler.requestRefresh() }
 
     private suspend fun mergeServerStop(dto: StopDto) {
         val inserted = dao.insertIfAbsent(dto.toEntity(SyncState.SYNCED)) != ROW_EXISTED
@@ -135,6 +147,8 @@ class StopRepository(
      */
     suspend fun resumePendingSync() {
         if (dao.getPending().isNotEmpty()) scheduler.requestSync()
+        // Same self-healing for the first load: nothing stored means we still owe a fetch.
+        if (!hasStops()) scheduler.requestRefresh()
     }
 
     /**

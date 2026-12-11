@@ -6,6 +6,7 @@ import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
+import com.avathon.routebook.data.sync.RefreshWorker
 import com.avathon.routebook.data.sync.SyncWorker
 import java.util.concurrent.TimeUnit
 
@@ -15,6 +16,9 @@ import java.util.concurrent.TimeUnit
  */
 interface SyncScheduler {
     fun requestSync()
+
+    /** Please fetch today's stops in the background, retrying with backoff until it works. */
+    fun requestRefresh()
 }
 
 /**
@@ -44,7 +48,26 @@ class WorkManagerSyncScheduler(
         workManager.enqueueUniqueWork(UNIQUE_NAME, ExistingWorkPolicy.APPEND_OR_REPLACE, request)
     }
 
+    /**
+     * Unlike pushes, a refresh is idempotent and "latest wins", so KEEP is right here: if one is
+     * already queued or running, a second request adds nothing. It waits for a network, retries
+     * with exponential backoff, and survives the app being closed.
+     */
+    override fun requestRefresh() {
+        val request = OneTimeWorkRequestBuilder<RefreshWorker>()
+            .setConstraints(
+                Constraints.Builder()
+                    .setRequiredNetworkType(NetworkType.CONNECTED)
+                    .build()
+            )
+            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 10, TimeUnit.SECONDS)
+            .build()
+
+        workManager.enqueueUniqueWork(REFRESH_UNIQUE_NAME, ExistingWorkPolicy.KEEP, request)
+    }
+
     companion object {
         const val UNIQUE_NAME = "sync_stops"
+        const val REFRESH_UNIQUE_NAME = "refresh_stops"
     }
 }

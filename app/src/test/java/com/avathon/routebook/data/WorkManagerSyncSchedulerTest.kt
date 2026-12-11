@@ -62,4 +62,15 @@ class WorkManagerSyncSchedulerTest {
         assertEquals(1, infos.count { it.state == WorkInfo.State.ENQUEUED })
         assertEquals("the rest wait behind it", 2, infos.count { it.state == WorkInfo.State.BLOCKED })
     }
+
+    @Test
+    fun refresh_is_queued_with_a_network_constraint_and_not_duplicated() {
+        scheduler.requestRefresh()
+        scheduler.requestRefresh()
+        scheduler.requestRefresh()
+
+        val infos = workManager.getWorkInfosForUniqueWork(WorkManagerSyncScheduler.REFRESH_UNIQUE_NAME).get()
+        assertEquals("KEEP: a refresh already queued makes more pointless", 1, infos.size)
+        assertEquals(NetworkType.CONNECTED, infos.single().constraints.requiredNetworkType)
+    }
 }

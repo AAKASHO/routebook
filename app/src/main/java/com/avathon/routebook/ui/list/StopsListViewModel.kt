@@ -7,7 +7,6 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.avathon.routebook.di.AppContainer
 import com.avathon.routebook.domain.Stop
 import com.avathon.routebook.data.repo.StopRepository
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -89,24 +88,12 @@ class StopsListViewModel(
         viewModelScope.launch {
             if (isRefreshing.value) return@launch // a fetch is already in flight
             isRefreshing.value = true
-            var failed = repository.refresh().isFailure
-            // Nothing stored yet and the fetch failed (the server is flaky by design): try again a
-            // couple of times before showing the courier an error screen.
-            var retries = 0
-            while (failed && retries < FIRST_LOAD_RETRIES && repository.hasStops().not()) {
-                delay(RETRY_DELAY_MS)
-                failed = repository.refresh().isFailure
-                retries++
-            }
-            refreshFailed.value = failed
+            refreshFailed.value = repository.load().isFailure
             isRefreshing.value = false
         }
     }
 
     companion object {
-        private const val FIRST_LOAD_RETRIES = 2
-        private const val RETRY_DELAY_MS = 1_000L
-
         fun factory(container: AppContainer) = viewModelFactory {
             initializer { StopsListViewModel(container.repository, container.connectivity.online) }
         }

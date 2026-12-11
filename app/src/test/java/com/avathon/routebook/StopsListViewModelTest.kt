@@ -77,17 +77,15 @@ class StopsListViewModelTest {
     }
 
     @Test
-    fun one_flaky_first_fetch_recovers_by_itself() = runTest {
-        val api = TestRouteApi(stops = listOf(stopDto("stp_1", 1)))
-        var calls = 0
-        api.duringFetch = { if (calls++ == 0) throw java.io.IOException("flaky") }
-        val vm = StopsListViewModel(repoWith(api), online = flowOf(true))
+    fun failed_first_fetch_is_handed_to_a_background_retry() = runTest {
+        val scheduler = RecordingSyncScheduler()
+        val api = TestRouteApi().apply { failFetch = true }
+        val vm = StopsListViewModel(repoWith(api, scheduler), online = flowOf(true))
 
         vm.uiState.test {
             var s = awaitItem()
-            while (s.stops.isEmpty()) s = awaitItem()
-            assertEquals(1, s.stops.size)
-            assertEquals(false, s.refreshFailed) // the courier never saw an error
+            while (!s.refreshFailed) s = awaitItem()
+            assertEquals("WorkManager now owns the retry", 1, scheduler.refreshCount)
             cancelAndIgnoreRemainingEvents()
         }
     }
@@ -103,8 +101,6 @@ class StopsListViewModelTest {
         assertEquals(true, justFinished.copy(isOnline = false).showEmptyState)
     }
 
-    private fun repoWith(api: TestRouteApi) = StopRepository(
-        dao = FakeStopDao(), api = api,
-        scheduler = RecordingSyncScheduler(), lastSyncStore = FakeLastSyncStore(),
-    )
+    private fun repoWith(api: TestRouteApi, scheduler: RecordingSyncScheduler = RecordingSyncScheduler()) =
+        StopRepository(dao = FakeStopDao(), api = api, scheduler = scheduler, lastSyncStore = FakeLastSyncStore())
 }

@@ -202,7 +202,9 @@ class TestRouteApi(stops: List<StopDto> = emptyList()) : RouteApi {
 
 class RecordingSyncScheduler : SyncScheduler {
     var count = 0
+    var refreshCount = 0
     override fun requestSync() { count++ }
+    override fun requestRefresh() { refreshCount++ }
 }
 
 class FakeLastSyncStore : LastSyncStore {
