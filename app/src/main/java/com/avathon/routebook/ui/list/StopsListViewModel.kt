@@ -7,6 +7,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.avathon.routebook.di.AppContainer
 import com.avathon.routebook.domain.Stop
 import com.avathon.routebook.data.repo.StopRepository
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -25,7 +26,15 @@ data class ListUiState(
     val refreshFailed: Boolean = false,
 ) {
     // Offline with nothing stored yet -> show a Retry empty state, never an endless spinner.
-    val showEmptyState: Boolean get() = loadedFromDb && stops.isEmpty() && !isRefreshing
+    //
+    // Only claim "no stops" when we know why: the fetch failed, or we are offline. A successful
+    // fetch clears isRefreshing a moment BEFORE Room re-emits the new rows, so "empty and not
+    // refreshing" alone would flash this screen on every first launch.
+    val showEmptyState: Boolean
+        get() = loadedFromDb && stops.isEmpty() && !isRefreshing && (refreshFailed || !isOnline)
+
+    // First launch: nothing stored and the first fetch is in flight. Say so instead of showing a blank list.
+    val showInitialLoading: Boolean get() = stops.isEmpty() && isRefreshing
 }
 
 class StopsListViewModel(
@@ -80,12 +89,24 @@ class StopsListViewModel(
         viewModelScope.launch {
             if (isRefreshing.value) return@launch // a fetch is already in flight
             isRefreshing.value = true
-            refreshFailed.value = repository.refresh().isFailure
+            var failed = repository.refresh().isFailure
+            // Nothing stored yet and the fetch failed (the server is flaky by design): try again a
+            // couple of times before showing the courier an error screen.
+            var retries = 0
+            while (failed && retries < FIRST_LOAD_RETRIES && repository.hasStops().not()) {
+                delay(RETRY_DELAY_MS)
+                failed = repository.refresh().isFailure
+                retries++
+            }
+            refreshFailed.value = failed
             isRefreshing.value = false
         }
     }
 
     companion object {
+        private const val FIRST_LOAD_RETRIES = 2
+        private const val RETRY_DELAY_MS = 1_000L
+
         fun factory(container: AppContainer) = viewModelFactory {
             initializer { StopsListViewModel(container.repository, container.connectivity.online) }
         }

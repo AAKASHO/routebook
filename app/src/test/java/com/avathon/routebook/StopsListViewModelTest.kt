@@ -76,6 +76,33 @@ class StopsListViewModelTest {
         }
     }
 
+    @Test
+    fun one_flaky_first_fetch_recovers_by_itself() = runTest {
+        val api = TestRouteApi(stops = listOf(stopDto("stp_1", 1)))
+        var calls = 0
+        api.duringFetch = { if (calls++ == 0) throw java.io.IOException("flaky") }
+        val vm = StopsListViewModel(repoWith(api), online = flowOf(true))
+
+        vm.uiState.test {
+            var s = awaitItem()
+            while (s.stops.isEmpty()) s = awaitItem()
+            assertEquals(1, s.stops.size)
+            assertEquals(false, s.refreshFailed) // the courier never saw an error
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun empty_state_never_shows_while_online_and_the_fetch_has_not_failed() {
+        val justFinished = com.avathon.routebook.ui.list.ListUiState(
+            stops = emptyList(), isOnline = true, loadedFromDb = true,
+            isRefreshing = false, refreshFailed = false, // fetch done, Room not re-emitted yet
+        )
+        assertEquals(false, justFinished.showEmptyState)
+        assertEquals(true, justFinished.copy(refreshFailed = true).showEmptyState)
+        assertEquals(true, justFinished.copy(isOnline = false).showEmptyState)
+    }
+
     private fun repoWith(api: TestRouteApi) = StopRepository(
         dao = FakeStopDao(), api = api,
         scheduler = RecordingSyncScheduler(), lastSyncStore = FakeLastSyncStore(),

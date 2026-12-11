@@ -67,6 +67,18 @@ fun StopsListScreen(
                 modifier = Modifier.fillMaxSize(),
             ) {
                 when {
+                    state.showInitialLoading -> Column(
+                        Modifier.fillMaxSize(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        Text("Loading today's stops…", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            "This can take a few seconds the first time.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                     state.showEmptyState -> EmptyState(isOnline = state.isOnline, onRetry = viewModel::refresh)
                     else -> LazyColumn(
                         modifier = Modifier.fillMaxSize(),
