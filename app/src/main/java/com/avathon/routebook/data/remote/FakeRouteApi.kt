@@ -1,6 +1,8 @@
 package com.avathon.routebook.data.remote
 
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
@@ -41,13 +43,19 @@ class FakeRouteApi(
         val processed: MutableMap<String, StopDto> = mutableMapOf(),
     )
 
+    // File IO + JSON happen off the main thread, like a real network client would: the callers
+    // (view models, the worker) may be on Main, and decoding/writing the file there drops frames.
     override suspend fun getTodayStops(): List<StopDto> = mutex.withLock {
         simulateNetwork()
-        load().stops.toList()
+        withContext(Dispatchers.IO) { load().stops.toList() }
     }
 
     override suspend fun updateStop(id: String, body: StopUpdateDto): StopDto = mutex.withLock {
         simulateNetwork()
+        withContext(Dispatchers.IO) { applyUpdate(id, body) }
+    }
+
+    private fun applyUpdate(id: String, body: StopUpdateDto): StopDto {
         val state = load()
 
         // Idempotency: if we've already applied this requestId, return the stored result.
@@ -66,7 +74,7 @@ class FakeRouteApi(
         state.stops[index] = updated
         state.processed[body.requestId] = updated
         save(state)
-        updated
+        return updated
     }
 
     /** Delay + failure injection + airplane-mode behaviour, before any "server" work. */
