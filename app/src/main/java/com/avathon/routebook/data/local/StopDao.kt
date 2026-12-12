@@ -72,7 +72,7 @@ interface StopDao {
             sequence = :sequence, customerName = :customerName, phone = :phone,
             addressLine = :addressLine, city = :city, postcode = :postcode, parcels = :parcels,
             note = :note, status = :status, recipientName = :recipientName,
-            failureReason = :failureReason, serverUpdatedAt = :serverUpdatedAt
+            failureReason = :failureReason, failureNote = :failureNote, serverUpdatedAt = :serverUpdatedAt
         WHERE id = :id AND syncState = 'SYNCED' AND localRevision = :expectedRevision
         """
     )
@@ -89,6 +89,7 @@ interface StopDao {
         status: StopStatus,
         recipientName: String?,
         failureReason: FailureReason?,
+        failureNote: String?,
         serverUpdatedAt: String,
         expectedRevision: Int,
     ): Int
@@ -99,14 +100,16 @@ interface StopDao {
      * Record a local change: new status, PENDING, a FRESH [requestId] and a bumped revision.
      * A new requestId per edit is deliberate — the server treats a repeated requestId as "already
      * applied", so reusing one across edits would make it ignore the newer edit.
-     * [note] is only overwritten when non-null. Guarded by the read-only rule: a stop that is
-     * already synced as Delivered/Failed cannot be changed. Returns rows changed (0 = rejected).
+     * [failureNote] is set outright (including back to null when marking delivered); the delivery
+     * [StopEntity.note] is deliberately NOT touched here — the courier never edits it, so a failure
+     * can no longer clobber a stop's delivery instruction. Guarded by the read-only rule: a stop
+     * that is already synced as Delivered/Failed cannot be changed. Returns rows changed (0 = rejected).
      */
     @Query(
         """
         UPDATE stops SET
             status = :status, recipientName = :recipientName, failureReason = :failureReason,
-            note = COALESCE(:note, note),
+            failureNote = :failureNote,
             syncState = 'PENDING', pendingRequestId = :requestId, clientUpdatedAt = :clientUpdatedAt,
             syncAttempts = 0, localRevision = localRevision + 1
         WHERE id = :id AND (status = 'PENDING' OR syncState = 'PENDING')
@@ -117,7 +120,7 @@ interface StopDao {
         status: StopStatus,
         recipientName: String?,
         failureReason: FailureReason?,
-        note: String?,
+        failureNote: String?,
         requestId: String,
         clientUpdatedAt: Long,
     ): Int
@@ -134,7 +137,7 @@ interface StopDao {
         """
         UPDATE stops SET
             status = :status, recipientName = :recipientName, failureReason = :failureReason,
-            note = :note, serverUpdatedAt = :serverUpdatedAt,
+            note = :note, failureNote = :failureNote, serverUpdatedAt = :serverUpdatedAt,
             syncState = 'SYNCED', pendingRequestId = NULL, clientUpdatedAt = NULL, syncAttempts = 0
         WHERE id = :id AND localRevision = :revision
         """
@@ -146,6 +149,7 @@ interface StopDao {
         recipientName: String?,
         failureReason: FailureReason?,
         note: String?,
+        failureNote: String?,
         serverUpdatedAt: String,
     ): Int
 

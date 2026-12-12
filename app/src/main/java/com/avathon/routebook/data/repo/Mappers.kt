@@ -23,6 +23,7 @@ fun StopDto.toEntity(syncState: SyncState): StopEntity = StopEntity(
     status = StopStatus.valueOf(status),
     recipientName = recipientName,
     failureReason = failureReason?.let { FailureReason.valueOf(it) },
+    failureNote = failureNote,
     serverUpdatedAt = updatedAt,
     syncState = syncState,
     pendingRequestId = null,
@@ -44,6 +45,7 @@ fun StopEntity.toDomain(): Stop = Stop(
     status = status,
     recipientName = recipientName,
     failureReason = failureReason,
+    failureNote = failureNote,
     syncState = syncState,
     syncAttempts = syncAttempts,
 )
@@ -54,6 +56,6 @@ fun StopEntity.toUpdateDto(): StopUpdateDto = StopUpdateDto(
     status = status.name,
     recipientName = recipientName,
     failureReason = failureReason?.name,
-    note = note,
+    failureNote = failureNote,
     clientUpdatedAt = Instant.ofEpochMilli(clientUpdatedAt ?: System.currentTimeMillis()).toString(),
 )

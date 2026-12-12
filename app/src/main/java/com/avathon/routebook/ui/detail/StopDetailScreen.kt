@@ -20,10 +20,13 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -47,8 +50,24 @@ fun StopDetailScreen(
     viewModel: StopDetailViewModel = viewModel(factory = StopDetailViewModel.factory(container, stopId)),
 ) {
     val stop by viewModel.stop.collectAsStateWithLifecycle()
+    val message by viewModel.message.collectAsStateWithLifecycle()
     var showDelivered by rememberSaveable { mutableStateOf(false) }
     var showFailed by rememberSaveable { mutableStateOf(false) }
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    // The stop can go read-only (synced in the background) while a dialog is open. Close the
+    // dialogs when that happens so the courier can't keep tapping Confirm on a stop they can no
+    // longer change, and show a rejected-write message as a one-shot snackbar.
+    val editable = stop?.isEditable == true
+    LaunchedEffect(editable) {
+        if (!editable) { showDelivered = false; showFailed = false }
+    }
+    LaunchedEffect(message) {
+        message?.let {
+            snackbarHostState.showSnackbar(it)
+            viewModel.messageShown()
+        }
+    }
 
     Scaffold(
         topBar = {
@@ -60,7 +79,8 @@ fun StopDetailScreen(
                     }
                 },
             )
-        }
+        },
+        snackbarHost = { SnackbarHost(snackbarHostState) },
     ) { padding ->
         val current = stop
         if (current == null) {
@@ -76,10 +96,11 @@ fun StopDetailScreen(
             Field("Phone", current.phone)
             Field("Address", "${current.addressLine}, ${current.city} ${current.postcode}")
             Field("Parcels", current.parcels.toString())
-            current.note?.let { Field("Note", it) }
+            current.note?.let { Field("Delivery note", it) }
             Field("Status", current.status.name + if (current.isPendingSync) " (not synced)" else "")
             current.recipientName?.let { Field("Received by", it) }
             current.failureReason?.let { Field("Failure reason", it.name) }
+            current.failureNote?.let { Field("Failure note", it) }
             if (current.isPendingSync) {
                 Text(
                     "Saved on this phone. It will upload automatically when you're online.",

@@ -19,6 +19,12 @@ import com.avathon.routebook.domain.SyncState
  *  - [localRevision]    bumped on every local edit. A push remembers the revision it sent and is
  *                       only acknowledged if the row is still at that revision, so an edit made
  *                       while a push is in flight is never overwritten by the older result.
+ *
+ * [note] and [failureNote] are two different things and live in two columns on purpose:
+ *  - [note]        the server-owned delivery instruction ("Leave with security"). The courier
+ *                  never edits it; it is only ever set from a server snapshot.
+ *  - [failureNote] the courier's own free-text note when a delivery fails (required for OTHER).
+ * Sharing one column meant marking a stop failed overwrote its delivery instruction.
  */
 @Entity(tableName = "stops")
 data class StopEntity(
@@ -34,6 +40,7 @@ data class StopEntity(
     val status: StopStatus,
     val recipientName: String?,
     val failureReason: FailureReason?,
+    @ColumnInfo(defaultValue = "NULL") val failureNote: String? = null,
     val serverUpdatedAt: String,
     val syncState: SyncState = SyncState.SYNCED,
     val pendingRequestId: String? = null,

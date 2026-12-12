@@ -90,6 +90,7 @@ class StopRepository(
                 status = StopStatus.valueOf(dto.status),
                 recipientName = dto.recipientName,
                 failureReason = dto.failureReason?.let { FailureReason.valueOf(it) },
+                failureNote = dto.failureNote,
                 serverUpdatedAt = dto.updatedAt,
                 expectedRevision = seenRevisions[dto.id] ?: 0,
             )
@@ -103,7 +104,7 @@ class StopRepository(
             status = StopStatus.DELIVERED,
             recipientName = recipientName,
             failureReason = null,
-            note = null,
+            failureNote = null,
         )
 
     /** @return false if the stop is unknown or already synced (read-only), true if the change was recorded. */
@@ -113,7 +114,7 @@ class StopRepository(
             status = StopStatus.FAILED,
             recipientName = null,
             failureReason = reason,
-            note = note,
+            failureNote = note,
         )
 
     /**
@@ -130,14 +131,14 @@ class StopRepository(
         status: StopStatus,
         recipientName: String?,
         failureReason: FailureReason?,
-        note: String?,
+        failureNote: String?,
     ): Boolean {
         val changed = dao.recordLocalChange(
             id = id,
             status = status,
             recipientName = recipientName,
             failureReason = failureReason,
-            note = note,
+            failureNote = failureNote,
             requestId = newRequestId(),
             clientUpdatedAt = now(),
         ) > 0
@@ -188,6 +189,7 @@ class StopRepository(
             recipientName = dto.recipientName,
             failureReason = dto.failureReason?.let { FailureReason.valueOf(it) },
             note = dto.note,
+            failureNote = dto.failureNote,
             serverUpdatedAt = dto.updatedAt,
         )
         true

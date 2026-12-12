@@ -3,6 +3,7 @@ package com.avathon.routebook.util
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
+import android.os.Build
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
@@ -26,13 +27,13 @@ class ConnectivityObserver(private val cm: ConnectivityManager) {
     fun isOnline(): Boolean {
         val network = cm.activeNetwork ?: return false
         val caps = cm.getNetworkCapabilities(network) ?: return false
-        return caps.isUsable()
+        return caps.isUsableForServer()
     }
 
     val online: Flow<Boolean> = callbackFlow {
         val callback = object : ConnectivityManager.NetworkCallback() {
             override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
-                trySend(caps.isUsable())
+                trySend(caps.isUsableForServer())
             }
 
             // A default-network callback reports a loss only when no network is left to fall back on.
@@ -45,7 +46,33 @@ class ConnectivityObserver(private val cm: ConnectivityManager) {
         awaitClose { cm.unregisterNetworkCallback(callback) }
     }.distinctUntilChanged()
 
-    private fun NetworkCapabilities.isUsable() =
-        hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
-            hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+}
+
+/**
+ * "Usable" means a network that can plausibly reach the server, treated optimistically:
+ *
+ *  - Requires NET_CAPABILITY_INTERNET — the network is meant to carry internet traffic.
+ *  - Rejects a captive portal (NET_CAPABILITY_CAPTIVE_PORTAL): there is a sign-in wall in the
+ *    way, so our requests cannot get through until the user clears it.
+ *  - Rejects a suspended link (absence of NET_CAPABILITY_NOT_SUSPENDED, API 28+): data is
+ *    paused (e.g. a voice call on 2G), so nothing will go out right now.
+ *
+ * It deliberately does NOT require NET_CAPABILITY_VALIDATED. Validation is the system's own
+ * internet probe, which lags a reconnect by seconds and is re-run on every network change.
+ * Gating on it reported a false "offline" for that whole window and flapped the banner on each
+ * reconnect. We would rather let a request go and learn from an actual IOException than declare
+ * the courier offline while the network is, in practice, already back.
+ *
+ * Top-level and internal so it can be unit-tested directly against a [NetworkCapabilities], without
+ * also having to fake ConnectivityManager's active-network plumbing.
+ */
+internal fun NetworkCapabilities.isUsableForServer(): Boolean {
+    if (!hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) return false
+    if (hasCapability(NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL)) return false
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P &&
+        !hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_SUSPENDED)
+    ) {
+        return false
+    }
+    return true
 }

@@ -113,7 +113,7 @@ class StopDetailViewModelTest {
         val stop = dao.getStop(stopId)!!
         assertEquals(StopStatus.FAILED, stop.status)
         assertEquals(FailureReason.OTHER, stop.failureReason)
-        assertEquals("Gate locked, guard not available", stop.note)
+        assertEquals("Gate locked, guard not available", stop.failureNote)
     }
 
     @Test
@@ -130,7 +130,28 @@ class StopDetailViewModelTest {
         val stop = dao.getStop(stopId)!!
         assertEquals(StopStatus.FAILED, stop.status)
         assertEquals(FailureReason.NOBODY_HOME, stop.failureReason)
-        assertNull(stop.note)
+        assertNull(stop.failureNote)
+    }
+
+    @Test
+    fun mark_delivered_does_not_navigate_back_when_the_stop_went_read_only() = runTest {
+        // The stop synced (became read-only) while the dialog was open: the repository rejects the
+        // write. The VM must NOT fire onDone — navigating back here looked like a save but discarded
+        // the courier's action — and must surface why instead.
+        val dao = FakeStopDao().also {
+            it.seed(stopEntity(stopId, 1, status = StopStatus.DELIVERED, syncState = SyncState.SYNCED, recipientName = "Priya"))
+        }
+        val vm = vmWith(dao)
+        vm.setRecipient("Asha Verma")
+
+        var done = false
+        vm.markDelivered { done = true }
+        advanceUntilIdle()
+
+        assertFalse("read-only write must not navigate back", done)
+        assertEquals(StopDetailViewModel.READ_ONLY_MESSAGE, vm.message.value)
+        // the synced row is untouched
+        assertEquals("Priya", dao.getStop(stopId)!!.recipientName)
     }
 
     @Test

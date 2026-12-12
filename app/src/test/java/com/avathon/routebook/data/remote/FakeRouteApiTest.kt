@@ -38,12 +38,18 @@ class FakeRouteApiTest {
     private fun api(file: File, online: Boolean = true, random: Random = NeverFailRandom()) =
         FakeRouteApi(file = file, isOnline = { online }, random = random)
 
-    private fun update(status: String, requestId: String, recipient: String? = null) = StopUpdateDto(
+    private fun update(
+        status: String,
+        requestId: String,
+        recipient: String? = null,
+        failureReason: String? = null,
+        failureNote: String? = null,
+    ) = StopUpdateDto(
         requestId = requestId,
         status = status,
         recipientName = recipient,
-        failureReason = null,
-        note = null,
+        failureReason = failureReason,
+        failureNote = failureNote,
         clientUpdatedAt = "2026-12-11T10:00:00Z",
     )
 
@@ -94,6 +100,22 @@ class FakeRouteApiTest {
         assertEquals("Asha", second.recipientName)
         assertEquals(first.updatedAt, second.updatedAt) // byte-for-byte the stored snapshot
         assertEquals("DELIVERED", api.getTodayStops().first { it.id == "stp_1001" }.status)
+    }
+
+    @Test
+    fun a_failed_update_stores_the_failure_note_and_leaves_the_delivery_note_intact() = runTest {
+        val api = api(freshFile())
+        // stp_1001 is seeded with the delivery instruction "Call on arrival".
+        assertEquals("Call on arrival", api.getTodayStops().first { it.id == "stp_1001" }.note)
+
+        val after = api.updateStop(
+            "stp_1001",
+            update("FAILED", "r1", failureReason = "OTHER", failureNote = "Building gate locked"),
+        )
+
+        assertEquals("FAILED", after.status)
+        assertEquals("Building gate locked", after.failureNote)
+        assertEquals("the server's delivery note is never overwritten", "Call on arrival", after.note)
     }
 
     @Test

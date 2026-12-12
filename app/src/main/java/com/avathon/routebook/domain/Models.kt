@@ -22,10 +22,13 @@ data class Stop(
     val city: String,
     val postcode: String,
     val parcels: Int,
+    /** Server-owned delivery instruction, shown read-only. Never carries a failure note. */
     val note: String?,
     val status: StopStatus,
     val recipientName: String?,
     val failureReason: FailureReason?,
+    /** The courier's free-text note recorded when a delivery failed. */
+    val failureNote: String?,
     val syncState: SyncState,
     val syncAttempts: Int,
 ) {

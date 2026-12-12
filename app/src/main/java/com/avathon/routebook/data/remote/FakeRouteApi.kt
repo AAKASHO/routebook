@@ -68,7 +68,9 @@ class FakeRouteApi(
             status = body.status,
             recipientName = body.recipientName,
             failureReason = body.failureReason,
-            note = body.note ?: state.stops[index].note,
+            // The delivery note is the server's; a courier update never carries it, so it is left
+            // untouched. The courier's failure note has its own field.
+            failureNote = body.failureNote,
             updatedAt = Instant.now().toString(),
         )
         state.stops[index] = updated

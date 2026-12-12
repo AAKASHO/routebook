@@ -243,13 +243,23 @@ class StopRepositorySyncTest {
     }
 
     @Test
-    fun marking_failed_without_a_note_keeps_the_existing_stop_note() = runTest {
+    fun marking_failed_records_the_failure_note_without_touching_the_delivery_note() = runTest {
         val t = Setup()
         t.dao.insertIfAbsent(stopEntity("stp_1", 1, note = "Leave with security"))
 
+        // A fixed reason with no note: delivery instruction kept, no failure note.
         t.repo.markFailed("stp_1", FailureReason.NOBODY_HOME, note = null)
+        t.dao.getStop("stp_1")!!.let {
+            assertEquals("Leave with security", it.note)
+            assertNull(it.failureNote)
+        }
 
-        assertEquals("Leave with security", t.dao.getStop("stp_1")!!.note)
+        // OTHER with a note: the note lands in failureNote, the delivery instruction is still intact.
+        t.repo.markFailed("stp_1", FailureReason.OTHER, note = "Gate locked, guard away")
+        t.dao.getStop("stp_1")!!.let {
+            assertEquals("Leave with security", it.note)
+            assertEquals("Gate locked, guard away", it.failureNote)
+        }
     }
 
     // ---- Item 4: a change made while the worker is running must not be left behind --------

@@ -75,27 +75,27 @@ class FakeStopDao : StopDao {
     override suspend fun applyServerSnapshotIfSynced(
         id: String, sequence: Int, customerName: String, phone: String, addressLine: String,
         city: String, postcode: String, parcels: Int, note: String?, status: StopStatus,
-        recipientName: String?, failureReason: FailureReason?, serverUpdatedAt: String,
-        expectedRevision: Int,
+        recipientName: String?, failureReason: FailureReason?, failureNote: String?,
+        serverUpdatedAt: String, expectedRevision: Int,
     ): Int = changeRow(id, where = { it.syncState == SyncState.SYNCED && it.localRevision == expectedRevision }) {
         it.copy(
             sequence = sequence, customerName = customerName, phone = phone,
             addressLine = addressLine, city = city, postcode = postcode, parcels = parcels,
             note = note, status = status, recipientName = recipientName,
-            failureReason = failureReason, serverUpdatedAt = serverUpdatedAt,
+            failureReason = failureReason, failureNote = failureNote, serverUpdatedAt = serverUpdatedAt,
         )
     }
 
     override suspend fun recordLocalChange(
         id: String, status: StopStatus, recipientName: String?, failureReason: FailureReason?,
-        note: String?, requestId: String, clientUpdatedAt: Long,
+        failureNote: String?, requestId: String, clientUpdatedAt: Long,
     ): Int = changeRow(
         id,
         where = { it.status == StopStatus.PENDING || it.syncState == SyncState.PENDING },
     ) {
         it.copy(
             status = status, recipientName = recipientName, failureReason = failureReason,
-            note = note ?: it.note,
+            failureNote = failureNote, // delivery note deliberately left untouched
             syncState = SyncState.PENDING, pendingRequestId = requestId,
             clientUpdatedAt = clientUpdatedAt, syncAttempts = 0,
             localRevision = it.localRevision + 1,
@@ -104,11 +104,11 @@ class FakeStopDao : StopDao {
 
     override suspend fun acknowledgePush(
         id: String, revision: Int, status: StopStatus, recipientName: String?,
-        failureReason: FailureReason?, note: String?, serverUpdatedAt: String,
+        failureReason: FailureReason?, note: String?, failureNote: String?, serverUpdatedAt: String,
     ): Int = changeRow(id, where = { it.localRevision == revision }) {
         it.copy(
             status = status, recipientName = recipientName, failureReason = failureReason,
-            note = note, serverUpdatedAt = serverUpdatedAt,
+            note = note, failureNote = failureNote, serverUpdatedAt = serverUpdatedAt,
             syncState = SyncState.SYNCED, pendingRequestId = null, clientUpdatedAt = null,
             syncAttempts = 0,
         )
@@ -160,13 +160,13 @@ class InterleavingDao(
     override suspend fun applyServerSnapshotIfSynced(
         id: String, sequence: Int, customerName: String, phone: String, addressLine: String,
         city: String, postcode: String, parcels: Int, note: String?, status: StopStatus,
-        recipientName: String?, failureReason: FailureReason?, serverUpdatedAt: String,
-        expectedRevision: Int,
+        recipientName: String?, failureReason: FailureReason?, failureNote: String?,
+        serverUpdatedAt: String, expectedRevision: Int,
     ): Int {
         beforeServerWrite()
         return delegate.applyServerSnapshotIfSynced(
             id, sequence, customerName, phone, addressLine, city, postcode, parcels, note,
-            status, recipientName, failureReason, serverUpdatedAt, expectedRevision,
+            status, recipientName, failureReason, failureNote, serverUpdatedAt, expectedRevision,
         )
     }
 }
@@ -219,7 +219,7 @@ class TestRouteApi(stops: List<StopDto> = emptyList()) : RouteApi {
                 status = body.status,
                 recipientName = body.recipientName,
                 failureReason = body.failureReason,
-                note = body.note ?: base.note,
+                failureNote = body.failureNote, // delivery note is the server's; an update never carries it
                 updatedAt = "server-time",
             ).also { serverStops[id] = it }
         }
@@ -253,17 +253,19 @@ fun stopEntity(
     syncAttempts: Int = 0,
     localRevision: Int = 0,
     note: String? = null,
+    failureNote: String? = null,
 ) = StopEntity(
     id = id, sequence = sequence, customerName = "Name $sequence", phone = "+91 90000 0000$sequence",
     addressLine = "Addr $sequence", city = "City", postcode = "560001", parcels = 1, note = note,
     status = status, recipientName = recipientName, failureReason = failureReason,
-    serverUpdatedAt = "t0", syncState = syncState, pendingRequestId = pendingRequestId,
+    failureNote = failureNote, serverUpdatedAt = "t0", syncState = syncState,
+    pendingRequestId = pendingRequestId,
     clientUpdatedAt = if (syncState == SyncState.PENDING) 1L else null, syncAttempts = syncAttempts,
     localRevision = localRevision,
 )
 
-fun stopDto(id: String, sequence: Int, status: String = "PENDING") = StopDto(
+fun stopDto(id: String, sequence: Int, status: String = "PENDING", note: String? = null) = StopDto(
     id = id, sequence = sequence, customerName = "Name $sequence", phone = "+91 90000 0000$sequence",
-    addressLine = "Addr $sequence", city = "City", postcode = "560001", parcels = 1, note = null,
+    addressLine = "Addr $sequence", city = "City", postcode = "560001", parcels = 1, note = note,
     status = status, updatedAt = "t-server",
 )

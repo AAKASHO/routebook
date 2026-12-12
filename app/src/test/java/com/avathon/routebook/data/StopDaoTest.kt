@@ -40,12 +40,17 @@ class StopDaoTest {
     @After
     fun tearDown() = db.close()
 
-    private fun snapshot(id: String, status: StopStatus, expectedRevision: Int = 0) = suspend {
+    private fun snapshot(
+        id: String,
+        status: StopStatus,
+        expectedRevision: Int = 0,
+        failureNote: String? = null,
+    ) = suspend {
         dao.applyServerSnapshotIfSynced(
             id = id, sequence = 9, customerName = "Server Name", phone = "p", addressLine = "a",
             city = "c", postcode = "1", parcels = 3, note = "server note", status = status,
-            recipientName = null, failureReason = null, serverUpdatedAt = "t-server",
-            expectedRevision = expectedRevision,
+            recipientName = null, failureReason = null, failureNote = failureNote,
+            serverUpdatedAt = "t-server", expectedRevision = expectedRevision,
         )
     }
 
@@ -56,7 +61,7 @@ class StopDaoTest {
         dao.insertIfAbsent(stopEntity("stp_1", 1))
         // courier marks Delivered (revision 0 -> 1) and the push is acknowledged (SYNCED again)
         dao.recordLocalChange("stp_1", StopStatus.DELIVERED, "Priya", null, null, "req-1", 5L)
-        dao.acknowledgePush("stp_1", 1, StopStatus.DELIVERED, "Priya", null, null, "t-ack")
+        dao.acknowledgePush("stp_1", 1, StopStatus.DELIVERED, "Priya", null, null, null, "t-ack")
 
         // a snapshot taken when the revision was still 0 arrives late
         val changed = snapshot("stp_1", StopStatus.PENDING, expectedRevision = 0)()
@@ -100,6 +105,17 @@ class StopDaoTest {
     }
 
     @Test
+    fun server_snapshot_carries_both_the_delivery_note_and_the_failure_note() = runBlocking {
+        dao.insertIfAbsent(stopEntity("stp_1", 1))
+
+        snapshot("stp_1", StopStatus.FAILED, failureNote = "Address did not exist")()
+
+        val row = dao.getStop("stp_1")!!
+        assertEquals("server note", row.note) // delivery instruction from the server
+        assertEquals("Address did not exist", row.failureNote)
+    }
+
+    @Test
     fun server_snapshot_never_touches_a_pending_row() = runBlocking {
         dao.insertIfAbsent(stopEntity("stp_1", 1))
         dao.recordLocalChange("stp_1", StopStatus.DELIVERED, "Priya", null, null, "req-1", 5L)
@@ -136,14 +152,22 @@ class StopDaoTest {
     }
 
     @Test
-    fun recordLocalChange_keeps_the_note_when_none_is_given_and_replaces_it_otherwise() = runBlocking {
+    fun recordLocalChange_sets_the_failure_note_and_never_touches_the_delivery_note() = runBlocking {
         dao.insertIfAbsent(stopEntity("stp_1", 1, note = "Leave with security"))
 
+        // A fixed reason carries no failure note; the delivery instruction must survive.
         dao.recordLocalChange("stp_1", StopStatus.FAILED, null, FailureReason.NOBODY_HOME, null, "r1", 1L)
-        assertEquals("Leave with security", dao.getStop("stp_1")!!.note)
+        dao.getStop("stp_1")!!.let {
+            assertEquals("Leave with security", it.note)
+            assertNull(it.failureNote)
+        }
 
+        // OTHER carries a failure note — it lands in failureNote, NOT over the delivery instruction.
         dao.recordLocalChange("stp_1", StopStatus.FAILED, null, FailureReason.OTHER, "Gate locked", "r2", 2L)
-        assertEquals("Gate locked", dao.getStop("stp_1")!!.note)
+        dao.getStop("stp_1")!!.let {
+            assertEquals("Leave with security", it.note)
+            assertEquals("Gate locked", it.failureNote)
+        }
     }
 
     @Test
@@ -170,7 +194,7 @@ class StopDaoTest {
         val revision = dao.getStop("stp_1")!!.localRevision
 
         val changed = dao.acknowledgePush(
-            "stp_1", revision, StopStatus.DELIVERED, "Priya", null, null, "t-ack"
+            "stp_1", revision, StopStatus.DELIVERED, "Priya", null, null, null, "t-ack"
         )
 
         assertEquals(1, changed)
@@ -189,7 +213,7 @@ class StopDaoTest {
         dao.recordLocalChange("stp_1", StopStatus.DELIVERED, "Rahul", null, null, "req-2", 6L) // mid-push edit
 
         val changed = dao.acknowledgePush(
-            "stp_1", pushedRevision, StopStatus.DELIVERED, "Priya", null, null, "t-ack"
+            "stp_1", pushedRevision, StopStatus.DELIVERED, "Priya", null, null, null, "t-ack"
         )
 
         assertEquals(0, changed)
